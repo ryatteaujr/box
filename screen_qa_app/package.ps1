@@ -31,6 +31,8 @@ try {
         app.py
 
     Copy-Item ".\.env.example" (Join-Path $releaseDir ".env.example") -Force
+    Copy-Item "..\AI Agent Factory.jpg" (Join-Path $releaseDir "AI Agent Factory.jpg") -Force
+    Copy-Item "..\profitpoint\househasson-knowledge-base.md" (Join-Path $releaseDir "househasson-knowledge-base.md") -Force
     Copy-Item ".\app_settings.json" (Join-Path $releaseDir "app_settings.json") -Force
     Copy-Item ".\session_memory.json" (Join-Path $releaseDir "session_memory.json") -Force
     Copy-Item ".\README-distribution.md" (Join-Path $releaseDir "README-distribution.md") -Force
