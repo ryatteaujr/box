@@ -5,8 +5,13 @@
 - `Box.exe`
 - `househasson-knowledge-base.md`
 - `AI Agent Factory.jpg`
+- `box_toolbox.ico`
 - `.env.example`
 - `app_settings.json`
+
+If the build machine has Inno Setup installed, the packaging script also creates:
+
+- `dist\installer\Box-Setup.exe`
 
 ## First run
 
@@ -20,6 +25,7 @@
 - The default knowledge set points to the bundled `househasson-knowledge-base.md`.
 - Settings changes clear saved session memory so new behavior starts fresh.
 - If Windows asks for microphone permission, allow it.
+- The installer version places Box in `Program Files` and can create a desktop shortcut named `Box`.
 
 ## Troubleshooting
 

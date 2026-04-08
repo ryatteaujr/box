@@ -4,10 +4,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from config import APP_DIR, VISION_MODEL
-
-
-APP_SETTINGS_PATH = APP_DIR / "app_settings.json"
+from config import APP_SETTINGS_PATH, DEFAULT_APP_SETTINGS_PATH, VISION_MODEL
 
 
 @dataclass
@@ -25,15 +22,19 @@ class AppSettingsData:
 class AppSettings:
     def __init__(self, path: Path = APP_SETTINGS_PATH):
         self.path = path
+        self.default_path = DEFAULT_APP_SETTINGS_PATH
         self.data = AppSettingsData()
         self.load_warning = ""
         self.load()
 
     def load(self) -> None:
-        if not self.path.exists():
+        source_path = self.path
+        if not source_path.exists() and self.default_path.exists():
+            source_path = self.default_path
+        if not source_path.exists():
             return
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            raw = json.loads(source_path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError) as exc:
             self.load_warning = f"Settings could not be loaded and defaults will be used: {exc}"
             return

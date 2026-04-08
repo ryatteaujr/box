@@ -1,15 +1,29 @@
 import sys
+import os
 from pathlib import Path
 
 if getattr(sys, "frozen", False):
     APP_DIR = Path(sys.executable).resolve().parent
 else:
     APP_DIR = Path(__file__).resolve().parent
-SCREENSHOTS_DIR = APP_DIR / "screenshots"
-AUDIO_DIR = APP_DIR / "audio"
-MEMORY_PATH = APP_DIR / "session_memory.json"
+
+if getattr(sys, "frozen", False):
+    local_app_data = Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    USER_DATA_DIR = local_app_data / "Box"
+else:
+    USER_DATA_DIR = APP_DIR
+
+APP_ICON_PATH = APP_DIR / "box_toolbox.ico"
+SCREENSHOTS_DIR = USER_DATA_DIR / "screenshots"
+AUDIO_DIR = USER_DATA_DIR / "audio"
+MEMORY_PATH = USER_DATA_DIR / "session_memory.json"
+APP_SETTINGS_PATH = USER_DATA_DIR / "app_settings.json"
+DEFAULT_APP_SETTINGS_PATH = APP_DIR / "app_settings.json"
+ENV_PATH = USER_DATA_DIR / ".env"
+LOG_PATH = USER_DATA_DIR / "screen_qa_app.log"
 
 VISION_MODEL = "gpt-4.1-mini"
+FATHER_MULTIMODAL_MODEL = "gpt-5"
 TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe"
 TTS_MODEL = "gpt-4o-mini-tts"
 VOICE_NAME = "alloy"

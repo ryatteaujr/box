@@ -18,6 +18,8 @@ from capture import capture_annotated_screenshot
 from config import (
     APP_DIR,
     AUDIO_DIR,
+    APP_ICON_PATH,
+    FATHER_MULTIMODAL_MODEL,
     HIDE_TO_TRAY_DELAY_MS,
     HOTKEY_DISPLAY_NAME,
     HOTKEY_NAME,
@@ -40,8 +42,10 @@ SWP_NOSIZE = 0x0001
 SWP_FRAMECHANGED = 0x0020
 WS_EX_TOOLWINDOW = 0x00000080
 IDLE_MOVEMENT_RESET_PIXELS = 4
-HOTKEY_DEBOUNCE_SECONDS = 0.45
 DEEP_SLEEP_AFTER_SECONDS = 180.0
+HOTKEY_HOLD_SECONDS = 1.0
+HOTKEY_RELEASE_POLL_MS = 40
+HOTKEY_DOUBLE_TAP_WINDOW_MS = 325
 
 
 class ScreenQAApp(tk.Tk):
@@ -84,8 +88,18 @@ class ScreenQAApp(tk.Tk):
         self._title_label: tk.Label | None = None
         self._settings_vars: dict[str, tk.StringVar] = {}
         self._settings_text_widgets: dict[str, tk.Text] = {}
-        self._last_hotkey_trigger_at = 0.0
+        self._hotkey_is_pressed = False
+        self._hotkey_pressed_at = 0.0
+        self._hotkey_release_poll_after_id: str | None = None
+        self._hotkey_hold_after_id: str | None = None
+        self._pending_single_tap_after_id: str | None = None
+        self._double_tap_pending = False
+        self._ignore_hotkey_release_action = False
+        self._continuous_recording_mode = False
+        self._one_shot_model_override: str | None = None
+        self._window_icon = None
         self._build_ui()
+        self._apply_app_icon()
         self._queue_after(1, self._apply_window_style)
         self._queue_after(120, self._run_startup_pop_animation)
         self._queue_after(150, self._track_external_foreground_window)
@@ -154,6 +168,18 @@ class ScreenQAApp(tk.Tk):
             pady=4,
         )
         self.status_label.pack(fill=tk.X, pady=(4, 0))
+
+    def _apply_app_icon(self) -> None:
+        if not APP_ICON_PATH.exists():
+            return
+        try:
+            self.iconbitmap(default=str(APP_ICON_PATH))
+        except Exception:
+            try:
+                self._window_icon = tk.PhotoImage(file=str(APP_ICON_PATH))
+                self.iconphoto(True, self._window_icon)
+            except Exception:
+                pass
 
     def _ensure_api_key_configured(self) -> None:
         if get_configured_api_key():
@@ -429,12 +455,14 @@ class ScreenQAApp(tk.Tk):
         self.hotkey_hook = HotkeyHook(
             hotkey_id=1,
             virtual_key=hotkey_vk,
-            on_trigger=lambda: self.result_queue.put(("hotkey_trigger", HOTKEY_DISPLAY_NAME)),
+            on_trigger=lambda: self.result_queue.put(("hotkey_press", HOTKEY_DISPLAY_NAME)),
         )
         self.hotkey_hook.start()
         self.hotkey_binding = (HOTKEY_NAME, HOTKEY_DISPLAY_NAME, hotkey_vk)
         log_event(f"Hotkey listener started for {HOTKEY_DISPLAY_NAME} with virtual key {hotkey_vk}.")
-        self._set_status(f"Ready. Press {HOTKEY_DISPLAY_NAME} to start or stop recording.")
+        self._set_status(
+            f"Ready. Tap {HOTKEY_DISPLAY_NAME} to record, double-tap for father mode, or hold for continuous recording."
+        )
 
     def _start_tray_icon(self) -> None:
         image = Image.new("RGB", (64, 64), (18, 18, 18))
@@ -493,26 +521,139 @@ class ScreenQAApp(tk.Tk):
             self.focus_force()
         log_event(f"Window shown. take_focus={take_focus}. raise_window={raise_window}.")
 
-    def _toggle_voice_from_hotkey(self, hotkey_display: str | None = None) -> None:
-        now = time.monotonic()
-        if now - self._last_hotkey_trigger_at < HOTKEY_DEBOUNCE_SECONDS:
-            log_event("Hotkey press ignored due to debounce window.")
+    def _handle_hotkey_press(self, hotkey_display: str | None = None) -> None:
+        if self._hotkey_is_pressed:
+            log_event("Hotkey press ignored because the key is already down.")
             return
-        self._last_hotkey_trigger_at = now
+
+        self._hotkey_is_pressed = True
+        self._hotkey_pressed_at = time.monotonic()
+        self._ignore_hotkey_release_action = False
+
         if self.is_playing:
             log_event("Hotkey press is stopping playback.")
             self._cancel_playback()
-        elif self.recorder.is_recording:
-            log_event("Hotkey press is stopping the current recording.")
+            self._ignore_hotkey_release_action = True
+            self._start_hotkey_release_poll()
+            return
+
+        if self._pending_single_tap_after_id is not None and not self.recorder.is_recording and not self.is_busy:
+            self.after_cancel(self._pending_single_tap_after_id)
+            self._pending_single_tap_after_id = None
+            self._double_tap_pending = True
+            log_event("Second tap detected; waiting for release to offer father mode.")
+
+        self._schedule_hotkey_hold_check()
+        self._start_hotkey_release_poll()
+
+    def _start_hotkey_release_poll(self) -> None:
+        if self._hotkey_release_poll_after_id is not None:
+            return
+        self._hotkey_release_poll_after_id = self.after(HOTKEY_RELEASE_POLL_MS, self._poll_hotkey_release)
+
+    def _poll_hotkey_release(self) -> None:
+        self._hotkey_release_poll_after_id = None
+        if not self._hotkey_is_pressed:
+            return
+        if self._is_hotkey_currently_down():
+            self._hotkey_release_poll_after_id = self.after(HOTKEY_RELEASE_POLL_MS, self._poll_hotkey_release)
+            return
+        self._handle_hotkey_release()
+
+    def _schedule_hotkey_hold_check(self) -> None:
+        if self._hotkey_hold_after_id is not None:
+            self.after_cancel(self._hotkey_hold_after_id)
+        self._hotkey_hold_after_id = self.after(int(HOTKEY_HOLD_SECONDS * 1000), self._handle_hotkey_hold)
+
+    def _handle_hotkey_hold(self) -> None:
+        self._hotkey_hold_after_id = None
+        if not self._hotkey_is_pressed or self._continuous_recording_mode:
+            return
+        if self.recorder.is_recording or self.is_busy or self.is_playing:
+            return
+
+        self._continuous_recording_mode = True
+        self._double_tap_pending = False
+        log_event("Hotkey hold entered continuous recording mode.")
+        self._start_voice_question()
+        if self.recorder.is_recording:
+            self._set_status(f"Continuous recording... release {HOTKEY_DISPLAY_NAME} to send.")
+
+    def _handle_hotkey_release(self) -> None:
+        if not self._hotkey_is_pressed:
+            return
+
+        self._hotkey_is_pressed = False
+        press_duration = time.monotonic() - self._hotkey_pressed_at
+
+        if self._hotkey_hold_after_id is not None:
+            self.after_cancel(self._hotkey_hold_after_id)
+            self._hotkey_hold_after_id = None
+
+        if self._continuous_recording_mode:
+            self._continuous_recording_mode = False
+            log_event("Hotkey release ended continuous recording mode.")
+            if self.recorder.is_recording:
+                self._finish_voice_question()
+            return
+
+        if self._ignore_hotkey_release_action:
+            self._ignore_hotkey_release_action = False
+            return
+
+        if press_duration >= HOTKEY_HOLD_SECONDS:
+            self._double_tap_pending = False
+            log_event("Hotkey release followed a long hold with no extra action.")
+            return
+
+        if self.recorder.is_recording:
+            log_event("Hotkey release is stopping the current recording.")
             self._finish_voice_question()
-        elif not self.is_busy:
-            log_event("Hotkey press is starting a new recording.")
-            self._start_voice_question()
-        else:
-            log_event(
-                "Hotkey press ignored: "
-                f"is_busy={self.is_busy}, is_playing={self.is_playing}, recorder_is_recording={self.recorder.is_recording}."
+            return
+
+        if self.is_busy:
+            self._double_tap_pending = False
+            log_event("Hotkey release ignored because Box is busy.")
+            return
+
+        if self._double_tap_pending:
+            self._double_tap_pending = False
+            self._offer_father_mode()
+            return
+
+        self._schedule_single_tap_action()
+
+    def _schedule_single_tap_action(self) -> None:
+        if self._pending_single_tap_after_id is not None:
+            self.after_cancel(self._pending_single_tap_after_id)
+        self._pending_single_tap_after_id = self.after(HOTKEY_DOUBLE_TAP_WINDOW_MS, self._run_pending_single_tap_action)
+
+    def _run_pending_single_tap_action(self) -> None:
+        self._pending_single_tap_after_id = None
+        if self.is_busy or self.recorder.is_recording or self.is_playing:
+            return
+        log_event("Single hotkey tap is starting a new recording.")
+        self._start_voice_question()
+
+    def _offer_father_mode(self) -> None:
+        wants_father = messagebox.askyesno("Ask My Father", "Do you want me to ask my father?")
+        if not wants_father:
+            self._set_status("Father mode canceled.")
+            return
+
+        self._one_shot_model_override = FATHER_MULTIMODAL_MODEL
+        log_event(f"Father mode armed for the next question with model {FATHER_MULTIMODAL_MODEL}.")
+        self._start_voice_question()
+        if self.recorder.is_recording:
+            self._set_status(
+                f"Recording with father mode... Box will use {FATHER_MULTIMODAL_MODEL} for this question only."
             )
+
+    def _is_hotkey_currently_down(self) -> bool:
+        if self.hotkey_binding is None:
+            return False
+        virtual_key = self.hotkey_binding[2]
+        return bool(ctypes.windll.user32.GetAsyncKeyState(virtual_key) & 0x8000)
 
     def _toggle_compact_mode(self) -> None:
         self.compact_mode.set(True)
@@ -600,7 +741,10 @@ class ScreenQAApp(tk.Tk):
         if POP_UP_ON_SEND:
             self._show_window(take_focus=False, raise_window=False)
         self._set_mascot_state("thinking")
-        self._set_status("Transcribing voice and asking OpenAI...")
+        if self._one_shot_model_override:
+            self._set_status(f"Transcribing voice and asking {self._one_shot_model_override}...")
+        else:
+            self._set_status("Transcribing voice and asking OpenAI...")
         worker = threading.Thread(
             target=self._run_voice_request,
             args=(audio_path, capture, voice_enabled),
@@ -633,12 +777,17 @@ class ScreenQAApp(tk.Tk):
             self.result_queue.put(("done", None))
 
     def _ask_and_store(self, question: str, capture, voice_enabled: bool) -> None:
+        assistant_settings = self.app_settings.to_prompt_overrides()
+        if self._one_shot_model_override:
+            assistant_settings["llm_model"] = self._one_shot_model_override
+            log_event(f"Using one-shot father model override: {self._one_shot_model_override}.")
+            self._one_shot_model_override = None
         answer = ask_about_screen(
             question=question,
             screenshot_path=capture.annotated_path,
             pointer_prompt=capture.metadata.to_prompt_text(),
             session_context=self.memory.build_context_block(),
-            assistant_settings=self.app_settings.to_prompt_overrides(),
+            assistant_settings=assistant_settings,
         )
         self.memory.add_turn(
             question=question,
@@ -678,9 +827,9 @@ class ScreenQAApp(tk.Tk):
                     if not self.voice_enabled.get():
                         self._set_mascot_state("talking", duration_seconds=1.5)
                     self._set_status("Answer received.")
-                elif kind == "hotkey_trigger":
+                elif kind == "hotkey_press":
                     log_event(f"{payload} press received.")
-                    self._toggle_voice_from_hotkey(str(payload))
+                    self._handle_hotkey_press(str(payload))
                 elif kind == "show_window":
                     self._show_window(take_focus=bool(payload), raise_window=True)
                 elif kind == "show_settings":
@@ -843,6 +992,11 @@ class ScreenQAApp(tk.Tk):
         self._apply_dialog_geometry(window)
         window.configure(bg="#f3f4f6")
         window.transient(self)
+        if APP_ICON_PATH.exists():
+            try:
+                window.iconbitmap(default=str(APP_ICON_PATH))
+            except Exception:
+                pass
         window.protocol("WM_DELETE_WINDOW", self._close_settings_window)
         self._settings_window = window
         window.focus_force()
@@ -884,7 +1038,9 @@ class ScreenQAApp(tk.Tk):
                 "gpt-4.1-mini",
                 "gpt-4.1",
                 "gpt-4o",
+                "gpt-5",
                 "gpt-5-mini",
+                "gpt-5.4-mini",
             ),
         )
         model_combo.pack(fill=tk.X, pady=(6, 0))
@@ -1030,6 +1186,11 @@ class ScreenQAApp(tk.Tk):
         self._apply_dialog_geometry(window)
         window.configure(bg="#f3f4f6")
         window.transient(self)
+        if APP_ICON_PATH.exists():
+            try:
+                window.iconbitmap(default=str(APP_ICON_PATH))
+            except Exception:
+                pass
         window.protocol("WM_DELETE_WINDOW", self._close_about_window)
         self._about_window = window
         window.focus_force()
@@ -1126,6 +1287,24 @@ class ScreenQAApp(tk.Tk):
         self._close_settings_window()
         self._close_about_window()
         self._set_recording_indicator(False)
+        if self._hotkey_hold_after_id is not None:
+            try:
+                self.after_cancel(self._hotkey_hold_after_id)
+            except Exception:
+                pass
+            self._hotkey_hold_after_id = None
+        if self._hotkey_release_poll_after_id is not None:
+            try:
+                self.after_cancel(self._hotkey_release_poll_after_id)
+            except Exception:
+                pass
+            self._hotkey_release_poll_after_id = None
+        if self._pending_single_tap_after_id is not None:
+            try:
+                self.after_cancel(self._pending_single_tap_after_id)
+            except Exception:
+                pass
+            self._pending_single_tap_after_id = None
         if self.recorder.is_recording:
             try:
                 self.recorder.stop()

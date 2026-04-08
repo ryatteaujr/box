@@ -2,10 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from config import APP_DIR
-
-
-LOG_PATH = APP_DIR / "screen_qa_app.log"
+from config import LOG_PATH
 
 
 def log_event(message: str) -> None:

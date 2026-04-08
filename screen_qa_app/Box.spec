@@ -5,7 +5,7 @@ a = Analysis(
     ['app.py'],
     pathex=[],
     binaries=[],
-    datas=[('..\\AI Agent Factory.jpg', '.'), ('..\\profitpoint\\househasson-knowledge-base.md', '.')],
+    datas=[('.\\box_toolbox.ico', '.'), ('..\\AI Agent Factory.jpg', '.'), ('..\\profitpoint\\househasson-knowledge-base.md', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -32,6 +32,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=['box_toolbox.ico'],
 )
 coll = COLLECT(
     exe,

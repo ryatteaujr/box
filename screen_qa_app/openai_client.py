@@ -7,10 +7,7 @@ from pathlib import Path
 from openai import AuthenticationError, OpenAI
 from dotenv import dotenv_values
 
-from config import APP_DIR, TRANSCRIPTION_MODEL, TTS_INSTRUCTIONS, TTS_MODEL, TTS_SPEED, VISION_MODEL, VOICE_NAME
-
-
-ENV_PATH = APP_DIR / ".env"
+from config import APP_DIR, ENV_PATH, TRANSCRIPTION_MODEL, TTS_INSTRUCTIONS, TTS_MODEL, TTS_SPEED, VISION_MODEL, VOICE_NAME
 MAX_KNOWLEDGE_CHARS = 120_000
 
 
@@ -30,6 +27,7 @@ def get_configured_api_key() -> str:
 
 def save_api_key(api_key: str) -> None:
     cleaned = api_key.strip()
+    ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
     ENV_PATH.write_text(f"OPENAI_API_KEY={cleaned}\n", encoding="utf-8")
 
 
