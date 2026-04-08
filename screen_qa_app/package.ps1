@@ -1,0 +1,40 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$distDir = Join-Path $scriptDir "dist"
+$releaseDir = Join-Path $distDir "Box"
+
+Push-Location $scriptDir
+try {
+    if (-not (Test-Path ".\.venv\Scripts\python.exe")) {
+        throw "Virtual environment not found at .venv. Create it first with python -m venv .venv"
+    }
+
+    & ".\.venv\Scripts\python.exe" -m pip install --upgrade pip pyinstaller
+
+    if (Test-Path ".\build") {
+        Remove-Item ".\build" -Recurse -Force
+    }
+    if (Test-Path $releaseDir) {
+        Remove-Item $releaseDir -Recurse -Force
+    }
+
+    & ".\.venv\Scripts\pyinstaller.exe" `
+        --noconfirm `
+        --clean `
+        --windowed `
+        --onedir `
+        --name Box `
+        --add-data "..\AI Agent Factory.jpg;." `
+        --add-data "..\profitpoint\househasson-knowledge-base.md;." `
+        app.py
+
+    Copy-Item ".\.env.example" (Join-Path $releaseDir ".env.example") -Force
+    Copy-Item ".\app_settings.json" (Join-Path $releaseDir "app_settings.json") -Force
+    Copy-Item ".\session_memory.json" (Join-Path $releaseDir "session_memory.json") -Force
+    Copy-Item ".\README-distribution.md" (Join-Path $releaseDir "README-distribution.md") -Force
+}
+finally {
+    Pop-Location
+}

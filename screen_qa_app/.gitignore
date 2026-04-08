@@ -1,0 +1,12 @@
+.env
+.env.example
+.venv/
+__pycache__/
+*.pyc
+screen_qa_app.log
+screenshots/*
+audio/*
+!screenshots/.gitkeep
+!audio/.gitkeep
+build/
+dist/

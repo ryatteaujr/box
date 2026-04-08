@@ -1,0 +1,10 @@
+{
+  "llm_model": "gpt-4.1-mini",
+  "personality": "Helpful, concise, practical, and fast.",
+  "instructions": "If I say, \"Play rock,\" say this \"ALEXA Play hard rock.\"",
+  "knowledge_set": "@file:househasson-knowledge-base.md",
+  "about_bio": "Add your short bio here.",
+  "support_message": "Support development by sending Bitcoin or other crypto.",
+  "bitcoin_address": "",
+  "token_wallets": ""
+}

@@ -1,0 +1,65 @@
+{
+  "rolling_summary": "",
+  "turns": [
+    {
+      "timestamp": "2026-04-08T14:00:30",
+      "question": "Playrock",
+      "answer": "ALEXA Play hard rock.",
+      "screenshot_path": "D:\\junk\\qbert\\screen_qa_app\\screenshots\\screen_20260408_140028.png",
+      "pointer_metadata": {
+        "original_width": 3840,
+        "original_height": 2160,
+        "mouse_x": 1760,
+        "mouse_y": 1250,
+        "normalized_x": 0.4583333333333333,
+        "normalized_y": 0.5787037037037037,
+        "sent_width": 1600,
+        "sent_height": 900,
+        "sent_mouse_x": 733,
+        "sent_mouse_y": 520,
+        "virtual_screen_left": 0,
+        "virtual_screen_top": 0,
+        "virtual_screen_width": 3840,
+        "virtual_screen_height": 2160,
+        "absolute_screen_x": 1760,
+        "absolute_screen_y": 1250,
+        "active_window_title": "Box",
+        "active_process_name": "pythonw.exe",
+        "active_process_path": "C:\\Python313\\pythonw.exe",
+        "pointer_window_title": "Chrome Legacy Window",
+        "pointer_process_name": "chrome.exe",
+        "pointer_process_path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+      }
+    },
+    {
+      "timestamp": "2026-04-08T14:10:31",
+      "question": "What time is it?",
+      "answer": "It's 2:10 PM, April 8, 2026, as shown in the taskbar clock on the bottom-right corner.",
+      "screenshot_path": "D:\\junk\\qbert\\screen_qa_app\\screenshots\\screen_20260408_141026.png",
+      "pointer_metadata": {
+        "original_width": 3840,
+        "original_height": 2160,
+        "mouse_x": 1841,
+        "mouse_y": 988,
+        "normalized_x": 0.47942708333333334,
+        "normalized_y": 0.45740740740740743,
+        "sent_width": 1600,
+        "sent_height": 900,
+        "sent_mouse_x": 767,
+        "sent_mouse_y": 411,
+        "virtual_screen_left": 0,
+        "virtual_screen_top": 0,
+        "virtual_screen_width": 3840,
+        "virtual_screen_height": 2160,
+        "absolute_screen_x": 1841,
+        "absolute_screen_y": 988,
+        "active_window_title": "Box",
+        "active_process_name": "pythonw.exe",
+        "active_process_path": "C:\\Python313\\pythonw.exe",
+        "pointer_window_title": "FolderView",
+        "pointer_process_name": "explorer.exe",
+        "pointer_process_path": "C:\\Windows\\explorer.exe"
+      }
+    }
+  ]
+}

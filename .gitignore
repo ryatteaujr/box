@@ -1,0 +1,14 @@
+*.pyc
+__pycache__/
+.DS_Store
+
+screen_qa_app/.env
+screen_qa_app/.venv/
+screen_qa_app/.obsidian/
+screen_qa_app/audio/*
+!screen_qa_app/audio/.gitkeep
+screen_qa_app/screenshots/*
+!screen_qa_app/screenshots/.gitkeep
+screen_qa_app/screen_qa_app.log
+screen_qa_app/build/
+screen_qa_app/dist/
