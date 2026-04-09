@@ -12,6 +12,7 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\Box.exe
 SetupIconFile=box_toolbox.ico
+UsePreviousAppDir=no
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: checkedonce

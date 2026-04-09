@@ -37,10 +37,13 @@ from recorder import VoiceRecorder
 from settings import AppSettings
 
 GWL_EXSTYLE = -20
+GWL_STYLE = -16
 SWP_NOMOVE = 0x0002
 SWP_NOSIZE = 0x0001
 SWP_FRAMECHANGED = 0x0020
 WS_EX_TOOLWINDOW = 0x00000080
+WS_MINIMIZEBOX = 0x00020000
+WS_SYSMENU = 0x00080000
 IDLE_MOVEMENT_RESET_PIXELS = 4
 DEEP_SLEEP_AFTER_SECONDS = 180.0
 HOTKEY_HOLD_SECONDS = 1.0
@@ -98,6 +101,7 @@ class ScreenQAApp(tk.Tk):
         self._continuous_recording_mode = False
         self._one_shot_model_override: str | None = None
         self._window_icon = None
+        self._minimize_to_tray_pending = False
         self._build_ui()
         self._apply_app_icon()
         self._queue_after(1, self._apply_window_style)
@@ -108,6 +112,7 @@ class ScreenQAApp(tk.Tk):
             self._start_tray_icon()
             self._schedule_startup_self_test()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.bind("<Unmap>", self._handle_main_window_unmap, add="+")
         if START_HIDDEN_TO_TRAY:
             self.after(HIDE_TO_TRAY_DELAY_MS, self._hide_to_tray)
         self._queue_after(100, self._drain_queue)
@@ -168,6 +173,17 @@ class ScreenQAApp(tk.Tk):
             pady=4,
         )
         self.status_label.pack(fill=tk.X, pady=(4, 0))
+        self.update_idletasks()
+        self._position_main_window_upper_right()
+
+    def _position_main_window_upper_right(self) -> None:
+        self.update_idletasks()
+        width = self.winfo_width()
+        height = self.winfo_height()
+        screen_width = self.winfo_screenwidth()
+        x = max(0, screen_width - width - 24)
+        y = 24
+        self.geometry(f"{width}x{height}+{x}+{y}")
 
     def _apply_app_icon(self) -> None:
         if not APP_ICON_PATH.exists():
@@ -465,10 +481,16 @@ class ScreenQAApp(tk.Tk):
         )
 
     def _start_tray_icon(self) -> None:
-        image = Image.new("RGB", (64, 64), (18, 18, 18))
+        image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
         draw = ImageDraw.Draw(image)
-        draw.ellipse((8, 8, 56, 56), fill=(30, 115, 220), outline=(255, 255, 255), width=3)
-        draw.text((22, 19), "Q", fill=(255, 255, 255))
+        draw.rounded_rectangle((6, 20, 58, 52), radius=9, fill=(250, 204, 21, 255), outline=(180, 83, 9, 255), width=3)
+        draw.rounded_rectangle((16, 12, 48, 24), radius=5, fill=(254, 240, 138, 255), outline=(180, 83, 9, 255), width=3)
+        draw.rounded_rectangle((20, 28, 44, 44), radius=4, fill=(255, 255, 255, 255), outline=(100, 116, 139, 255), width=2)
+        draw.ellipse((23, 30, 31, 38), fill=(15, 23, 42, 255))
+        draw.ellipse((33, 30, 41, 38), fill=(15, 23, 42, 255))
+        draw.arc((23, 38, 41, 46), start=200, end=340, fill=(124, 45, 18, 255), width=2)
+        draw.line((10, 26, 18, 18), fill=(255, 255, 255, 190), width=2)
+        draw.line((54, 26, 46, 18), fill=(217, 119, 6, 220), width=2)
 
         menu = pystray.Menu(
             pystray.MenuItem("Show", lambda: self.result_queue.put(("show_window", True))),
@@ -507,11 +529,13 @@ class ScreenQAApp(tk.Tk):
             self._set_status(f"Not hiding: hotkey listener is not running. See {LOG_PATH}.")
             log_event("Prevented hide-to-tray because the hotkey listener is not alive.")
             return
+        self._minimize_to_tray_pending = False
         self.withdraw()
         self._set_status(f"Running in background. Press {HOTKEY_DISPLAY_NAME} to ask, or use the tray icon to show the window.")
         log_event("Window hidden to tray.")
 
     def _show_window(self, take_focus: bool = False, raise_window: bool = True) -> None:
+        self._minimize_to_tray_pending = False
         self.deiconify()
         self.attributes("-topmost", True)
         self._apply_window_style()
@@ -520,6 +544,14 @@ class ScreenQAApp(tk.Tk):
         if take_focus:
             self.focus_force()
         log_event(f"Window shown. take_focus={take_focus}. raise_window={raise_window}.")
+
+    def _handle_main_window_unmap(self, event) -> None:
+        if event.widget is not self or self._is_closing:
+            return
+        if self.state() != "iconic" or self._minimize_to_tray_pending:
+            return
+        self._minimize_to_tray_pending = True
+        self.after(1, self._hide_to_tray)
 
     def _handle_hotkey_press(self, hotkey_display: str | None = None) -> None:
         if self._hotkey_is_pressed:
@@ -883,9 +915,13 @@ class ScreenQAApp(tk.Tk):
             hwnd = self.winfo_id()
             user32 = ctypes.windll.user32
             current_style = user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
-            desired_style = current_style | WS_EX_TOOLWINDOW
+            desired_style = current_style & ~WS_EX_TOOLWINDOW
             if desired_style != current_style:
                 user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, desired_style)
+            current_window_style = user32.GetWindowLongPtrW(hwnd, GWL_STYLE)
+            desired_window_style = current_window_style | WS_MINIMIZEBOX | WS_SYSMENU
+            if desired_window_style != current_window_style:
+                user32.SetWindowLongPtrW(hwnd, GWL_STYLE, desired_window_style)
             user32.SetWindowPos(
                 hwnd,
                 -1,
@@ -895,7 +931,10 @@ class ScreenQAApp(tk.Tk):
                 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED,
             )
-            log_event(f"Applied focusable window style: exstyle=0x{desired_style:08X}.")
+            log_event(
+                "Applied focusable window style: "
+                f"exstyle=0x{desired_style:08X}, style=0x{desired_window_style:08X}."
+            )
         except Exception as exc:
             log_event(f"Failed to apply window style: {exc}")
 

@@ -7,6 +7,28 @@ $releaseDir = Join-Path $distDir "Box"
 $installerDir = Join-Path $distDir "installer"
 $innoSetup = Get-Command iscc -ErrorAction SilentlyContinue
 
+function Stop-RunningBoxFromPath([string]$targetPath) {
+    $normalizedTarget = [System.IO.Path]::GetFullPath($targetPath)
+    $processes = Get-Process Box, python, pythonw -ErrorAction SilentlyContinue
+    foreach ($process in $processes) {
+        $processPath = $null
+        try {
+            $processPath = $process.Path
+        }
+        catch {
+            continue
+        }
+        if (-not $processPath) {
+            continue
+        }
+        $normalizedProcessPath = [System.IO.Path]::GetFullPath($processPath)
+        if ($normalizedProcessPath.StartsWith($normalizedTarget, [System.StringComparison]::OrdinalIgnoreCase)) {
+            Write-Host "Stopping running Box process: $($process.ProcessName) ($($process.Id))"
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 Push-Location $scriptDir
 try {
     if (-not (Test-Path ".\.venv\Scripts\python.exe")) {
@@ -14,6 +36,8 @@ try {
     }
 
     & ".\.venv\Scripts\python.exe" -m pip install --upgrade pip pyinstaller
+
+    Stop-RunningBoxFromPath $releaseDir
 
     if (Test-Path ".\build") {
         Remove-Item ".\build" -Recurse -Force
